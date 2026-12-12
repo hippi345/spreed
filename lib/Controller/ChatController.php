@@ -47,6 +47,7 @@ use OCA\Talk\Service\AvatarService;
 use OCA\Talk\Service\BotService;
 use OCA\Talk\Service\ConversationFolderService;
 use OCA\Talk\Service\ParticipantService;
+use OCA\Talk\Service\PrivateReplyService;
 use OCA\Talk\Service\ProxyCacheMessageService;
 use OCA\Talk\Service\ReminderService;
 use OCA\Talk\Service\RoomFormatter;
@@ -157,20 +158,21 @@ class ChatController extends AEnvironmentAwareOCSController {
 	 * @throws \DomainException When a 403 should be thrown
 	 */
 	private function resolveReplyTo(int $replyTo, string $replyToToken, string $actorType, string $actorId, \DateTime $creationDateTime): array {
-		$isPrivateReplyFromAnotherConvo = $replyToToken !== '';
+		if ($replyToToken !== '') {
+			$parent = $this->privateReplyService->createParent($this->room, $this->participant, $replyTo, $replyToToken, $actorType, $actorId, $creationDateTime, $this->l);
+			$parentMessage = $this->messageParser->createMessage($this->room, $this->participant, $parent, $this->l);
+			$this->messageParser->parseMessage($parentMessage);
+			return ['parent' => $parent, 'parentMessage' => $parentMessage];
+		}
 
 		try {
-			$targetParentRoom = $isPrivateReplyFromAnotherConvo ? $this->manager->getRoomByToken($replyToToken) : $this->room;
-			$parent = $this->chatManager->getParentComment($targetParentRoom, (string)$replyTo);
+			$parent = $this->chatManager->getParentComment($this->room, (string)$replyTo);
 		} catch (NotFoundException) {
 			throw new \InvalidArgumentException('reply-to', Http::STATUS_BAD_REQUEST);
 		}
 
-		if ($isPrivateReplyFromAnotherConvo) {
-			if ($targetParentRoom->isClassified()) {
-				// Messages of classified conversations can not be replied to privately
-				throw new \DomainException('reply-to', Http::STATUS_FORBIDDEN);
-			}
+		$parentMessage = $this->messageParser->createMessage($this->room, $this->participant, $parent, $this->l);
+		$this->messageParser->parseMessage($parentMessage);
 
 			if ($this->room->getType() !== Room::TYPE_ONE_TO_ONE) {
 				throw new \InvalidArgumentException('reply-to', Http::STATUS_BAD_REQUEST);
@@ -2617,8 +2619,9 @@ class ChatController extends AEnvironmentAwareOCSController {
 
 		$silent = (bool)($metaData[Message::METADATA_SILENT] ?? false);
 		$replyToId = isset($metaData['replyTo']) ? (int)$metaData['replyTo'] : null;
+		$replyToToken = $metaData['replyToToken'] ?? '';
 		$threadId = isset($metaData['threadId']) ? (int)$metaData['threadId'] : 0;
-		unset($metaData['replyTo'], $metaData['threadId'], $metaData[Message::METADATA_SILENT]);
+		unset($metaData['replyTo'], $metaData['replyToToken'], $metaData['threadId'], $metaData[Message::METADATA_SILENT]);
 
 		$threadTitle = '';
 		if (isset($metaData['threadTitle'])) {
@@ -2629,7 +2632,22 @@ class ChatController extends AEnvironmentAwareOCSController {
 		}
 
 		$replyToComment = null;
-		if ($replyToId !== null) {
+		if ($replyToId !== null && is_string($replyToToken) && $replyToToken !== '') {
+			try {
+				$replyToComment = $this->privateReplyService->createParent(
+					$this->room,
+					$this->participant,
+					$replyToId,
+					$replyToToken,
+					$this->participant->getAttendee()->getActorType(),
+					$this->participant->getAttendee()->getActorId(),
+					$this->timeFactory->getDateTime(),
+					$this->l,
+				);
+			} catch (\InvalidArgumentException|\DomainException) {
+				// Invalid private reply — ignore.
+			}
+		} elseif ($replyToId !== null) {
 			try {
 				$replyToComment = $this->chatManager->getComment($this->room, (string)$replyToId);
 			} catch (\Exception) {

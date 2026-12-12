@@ -35,6 +35,7 @@ use OCA\Talk\Room;
 use OCA\Talk\RoomAttributes;
 use OCA\Talk\Service\NoteToSelfService;
 use OCA\Talk\Service\ParticipantService;
+use OCA\Talk\Service\PrivateReplyService;
 use OCA\Talk\Service\SampleConversationsService;
 use OCA\Talk\Service\ThreadService;
 use OCA\Talk\TalkSession;
@@ -70,6 +71,7 @@ class Listener implements IEventListener {
 		private readonly ParticipantService $participantService,
 		private readonly MessageParser $messageParser,
 		private readonly ThreadService $threadService,
+		private readonly PrivateReplyService $privateReplyService,
 		private readonly IL10N $l,
 		private readonly LoggerInterface $logger,
 	) {
@@ -448,6 +450,9 @@ class Listener implements IEventListener {
 			$replyTo = (int)$metaData['replyTo'];
 			unset($metaData['replyTo']);
 		}
+		$replyToToken = $metaData['replyToToken'] ?? '';
+		unset($metaData['replyToToken']);
+
 		$threadId = null;
 		if (isset($metaData['threadId'])) {
 			$threadId = (int)$metaData['threadId'];
@@ -468,6 +473,7 @@ class Listener implements IEventListener {
 			['share' => $share->getId(), 'metaData' => $metaData],
 			silent: $silent,
 			replyTo: $replyTo,
+			parent: $parent,
 			threadId: $threadId,
 		);
 		$messageId = (int)$comment->getId();
