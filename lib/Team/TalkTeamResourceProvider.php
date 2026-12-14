@@ -21,11 +21,14 @@ use OCA\Talk\Service\RoomService;
 use OCP\IL10N;
 use OCP\IURLGenerator;
 use OCP\IUserManager;
+use OCP\IUserSession;
 use OCP\Teams\ITeamOwnedResourceProvider;
 use OCP\Teams\TeamFolder;
 use OCP\Teams\TeamResource;
 
 class TalkTeamResourceProvider implements ITeamOwnedResourceProvider {
+	public const string RESOURCE_TYPE_CONVERSATION = 'conversation';
+
 	public function __construct(
 		private readonly ParticipantService $participantService,
 		private readonly Manager $manager,
@@ -36,6 +39,7 @@ class TalkTeamResourceProvider implements ITeamOwnedResourceProvider {
 		private readonly IL10N $l10n,
 		private readonly IURLGenerator $urlGenerator,
 		private readonly IUserManager $userManager,
+		private readonly IUserSession $userSession,
 	) {
 	}
 
@@ -108,7 +112,7 @@ class TalkTeamResourceProvider implements ITeamOwnedResourceProvider {
 	}
 
 	#[\Override]
-	public function getOwnedByTeam(string $teamId, string $userId, bool $isAdmin, ?TeamFolder $folder): array {
+	public function getOwnedByTeam(string $teamId, array $resourceIds): array {
 		$rooms = $this->manager->getMultipleRoomsByObject(
 			Room::OBJECT_TYPE_TEAM,
 			$teamId,
@@ -116,24 +120,35 @@ class TalkTeamResourceProvider implements ITeamOwnedResourceProvider {
 
 		$resources = [];
 		foreach ($rooms as $room) {
-			$resources[] = $this->generateResourceFromRoom($room, $userId);
+			$resources[] = $this->generateResourceFromRoom($room, $this->userSession->getUser()?->getUID() ?? '');
 		}
 
 		return $resources;
 	}
 
 	#[\Override]
-	public function canCreateResource(string $teamId, string $userId, bool $isAdmin, ?TeamFolder $folder): bool {
+	public function getCreateActions(string $teamId, string $userId, bool $isAdmin, ?TeamFolder $folder): array {
 		if (!$isAdmin) {
-			return false;
+			return [];
 		}
 
 		$user = $this->userManager->get($userId);
-		return !$this->config->isNotAllowedToCreateConversations($user);
+		if ($this->config->isNotAllowedToCreateConversations($user)) {
+			return [];
+		}
+
+		return [
+			['id' => self::RESOURCE_TYPE_CONVERSATION, 'label' => $this->l10n->t('Create conversation')]
+		];
 	}
 
 	#[\Override]
-	public function createResource(string $teamId, string $teamName, string $userId, bool $isAdmin, ?TeamFolder $folder): TeamResource {
+	public function createResource(string $actionId, string $teamId, string $teamName, string $userId, bool $isAdmin, ?TeamFolder $folder): TeamResource {
+		if ($actionId !== self::RESOURCE_TYPE_CONVERSATION) {
+			// FIXME return null or throw a dedicated one
+			throw new \RuntimeException('Invalid action');
+		}
+
 		$participants = ['teams' => [$teamId]];
 		$user = $this->userManager->get($userId);
 
