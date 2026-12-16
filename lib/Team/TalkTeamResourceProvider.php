@@ -143,7 +143,7 @@ class TalkTeamResourceProvider implements ITeamOwnedResourceProvider {
 	}
 
 	#[\Override]
-	public function createResource(string $actionId, string $teamId, string $teamName, string $userId, bool $isAdmin, ?TeamFolder $folder): TeamResource {
+	public function createResourceForAction(string $actionId, string $teamId, string $teamName, string $userId, bool $isAdmin, ?TeamFolder $folder): TeamResource {
 		if ($actionId !== self::RESOURCE_TYPE_CONVERSATION) {
 			// FIXME return null or throw a dedicated one
 			throw new \RuntimeException('Invalid action');
@@ -179,11 +179,10 @@ class TalkTeamResourceProvider implements ITeamOwnedResourceProvider {
 			$room->getToken(),
 			$room->getDisplayName($userId),
 			$url,
-			iconURL: $this->urlGenerator->linkToRouteAbsolute(
+			iconURL: $this->urlGenerator->linkToOCSRouteAbsolute(
 				'spreed.avatar.getAvatar',
 				['apiVersion' => 'v1', 'token' => $room->getToken()]
 			),
-			referenceUrl: $url,
 		);
 	}
 }
