@@ -42,7 +42,10 @@ class ManagerTest extends TestCase {
 	/**
 	 * Inserted like Manager::createRoom() and createRemoteRoom() do, without their events
 	 */
-	private function createRoom(string $name, int $type, \DateTime $lastActivity, int $readOnly = Room::READ_WRITE, ?string $remoteServer = null): void {
+	/**
+	 * @param ?string $objectType null like rooms of older versions, and every empty string on Oracle
+	 */
+	private function createRoom(string $name, int $type, \DateTime $lastActivity, int $readOnly = Room::READ_WRITE, ?string $remoteServer = null, ?string $objectType = ''): void {
 		$insert = $this->db->getQueryBuilder();
 		$insert->insert('talk_rooms')
 			->values([
@@ -52,6 +55,8 @@ class ManagerTest extends TestCase {
 				'password' => $insert->createNamedParameter(''),
 				'read_only' => $insert->createNamedParameter($readOnly, IQueryBuilder::PARAM_INT),
 				'last_activity' => $insert->createNamedParameter($lastActivity, IQueryBuilder::PARAM_DATETIME_MUTABLE),
+				'object_type' => $insert->createNamedParameter($objectType),
+				'object_id' => $insert->createNamedParameter($objectType === Room::OBJECT_TYPE_MATRIX ? '42' : ''),
 			]);
 		if ($remoteServer !== null) {
 			$insert->setValue('remote_server', $insert->createNamedParameter($remoteServer))
@@ -76,5 +81,21 @@ class ManagerTest extends TestCase {
 		$ids = array_map(static fn (Room $room): int => $room->getId(), $inactive);
 		$names = array_keys(array_filter($this->rooms, static fn (int $id): bool => in_array($id, $ids, true)));
 		$this->assertSame(['old group', 'old public'], $names);
+	}
+
+	public function testGetInactiveRoomsSkipsMatrixRooms(): void {
+		$old = new \DateTime('-10 days');
+		$this->createRoom('old group', Room::TYPE_GROUP, $old);
+		$this->createRoom('old group without object type', Room::TYPE_GROUP, $old, objectType: null);
+		$this->createRoom('old file conversation', Room::TYPE_PUBLIC, $old, objectType: Room::OBJECT_TYPE_FILE);
+		$this->createRoom('old matrix group', Room::TYPE_GROUP, $old, objectType: Room::OBJECT_TYPE_MATRIX);
+		$this->createRoom('recent matrix group', Room::TYPE_GROUP, new \DateTime('-1 day'), objectType: Room::OBJECT_TYPE_MATRIX);
+
+		$inactive = Server::get(Manager::class)->getInactiveRooms(new \DateTime('-5 days'));
+
+		$ids = array_map(static fn (Room $room): int => $room->getId(), $inactive);
+		$names = array_keys(array_filter($this->rooms, static fn (int $id): bool => in_array($id, $ids, true)));
+		// Mirrors are locked like their Matrix room, conversations of other objects still are
+		$this->assertSame(['old group', 'old group without object type', 'old file conversation'], $names);
 	}
 }
